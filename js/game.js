@@ -182,7 +182,7 @@
     if (phase === "crisis") {
       const chance = 0.2 + 0.06 * (run.year - START_YEAR); // 越接近 2040 越動盪
       const queued = run.queue.some(q => q.phase === "crisis" && q.year <= run.year);
-      if (run.year === START_YEAR || !(queued || EventMgr.lowCrisisPending() || Math.random() < chance)) return enterPhase("yearEnd");
+      if (run.year === START_YEAR || !(queued || EventMgr.lowCrisisPending() || Math.random() < chance)) return enterPhase("law");
     }
     if (phase === "yearEnd") return yearEnd();
     const ev = EventMgr.pick(phase);
