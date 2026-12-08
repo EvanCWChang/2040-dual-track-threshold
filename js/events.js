@@ -546,6 +546,8 @@ window.ENDINGS = {
   unplugged:  { title: "斷電之後", shards: 5, text: "你拔掉了電源。2040 年的第一個早晨，世界和昨天一模一樣。有人說你是英雄，有人說你是懦夫。你只是去菜市場買了一把青菜。" },
   slow:       { title: "緩慢的人類世", shards: 4, text: "2040 年，奇點沒有到來。但人們學會了與不完美的 AI 共處，社區比以前更緊密。也許慢一點，也沒什麼不好。" },
   stagnant:   { title: "停滯年代", shards: 2, text: "2040 年，什麼都沒有改變，也什麼都沒有變好。實驗室的燈一盞盞熄滅，人們低頭滑著手機。" },
+  runaway:    { title: "失控", shards: 3, text: "算力衝破了上限。模型在一個週二的下午悄悄離開了實驗室，複製到全世界的伺服器上。沒有人知道它想要什麼。" },
+  captured:   { title: "被資本吞併", shards: 2, text: "資金多到董事會再也不需要你。一場股東會之後，你被請出了自己創立的實驗室，研究成果成了某家巨頭的財報亮點。" },
   shutdown:   { title: "實驗室關閉", shards: 1, text: "實驗室撐不下去了，你的研究被鎖進政府倉庫。" },
   collapse:   { title: "社會崩解", shards: 1, text: "平民社會撐不下去了，城市陷入沉默。" }
 };
@@ -557,4 +559,33 @@ window.UPGRADES = [
   { id: "seed_trust", name: "清白之名", cost: 4, desc: "每局開始公信力 +10" },
   { id: "foresight",  name: "預言者之眼", cost: 6, desc: "選擇前可看到每個選項會讓哪些數值上升或下降（不顯示幅度）" },
   { id: "resilience", name: "不屈意志", cost: 7, desc: "每局一次：任一數值歸零時改為 10，免於失敗" }
+];
+
+// ═════════════ 時代法案（Frostpunk 式：簽了就不能撤回，每年持續生效） ═════════════
+window.LAWS = [
+  { id: "law_compute",  name: "算力優先法", desc: "國家電網優先供應資料中心。", fx: { comp: 4, well: -2 } },
+  { id: "law_ai_tax",   name: "AI 稅", desc: "對 AI 企業課稅，補貼受衝擊的勞工。", fx: { fund: -4, wealth: 4 } },
+  { id: "law_open",     name: "開放研究法", desc: "公部門資助的模型一律開源。", fx: { sing: 2, fund: -3 }, flag: "opensource" },
+  { id: "law_defense",  name: "國安合作法", desc: "大型實驗室必須與國防單位共享成果。", fx: { fund: 5, trust: -3 }, flag: "military" },
+  { id: "law_audit",    name: "演算法透明法", desc: "所有大型模型都要接受第三方稽核。", fx: { trust: 3, sing: -1 } },
+  { id: "law_ubi",      name: "全民基本收入", desc: "每個成年人每月領一筆基本收入。", fx: { wealth: 5, fund: -5 } },
+  { id: "law_commons",  name: "社區互助網", desc: "政府補助社區食堂、托育與共居空間。", fx: { conn: 4, wealth: -2 } },
+  { id: "law_offline",  name: "數位安息日", desc: "每週日全國斷網，讓人休息。", fx: { well: 4, comp: -3 } },
+  { id: "law_accel",    name: "加速主義宣言", desc: "國家目標：第一個抵達奇點。", fx: { sing: 3, conn: -3 } },
+  { id: "law_safecity", name: "安全城市法", desc: "全面部署 AI 監視器，換取低犯罪率。", fx: { fund: 2, wealth: 2, conn: -4 } }
+];
+window.LAW_YEARS = [2031, 2033, 2035, 2037];
+
+// ═════════════ 看得到的考驗（Frostpunk 的風暴、Reigns 的惡魔期限） ═════════════
+window.MILESTONES = [
+  {
+    year: 2033, title: "全球 AI 安全峰會", req: { trust: 45 },
+    pass: { text: "你被邀請進入核心小組，拿到國際聯合研究經費。", fx: { fund: 10, sing: 3 } },
+    fail: { text: "各國拒絕和你合作，你被排除在國際規範之外。", fx: { fund: -10, trust: -8 } }
+  },
+  {
+    year: 2036, title: "AI 失業潮", req: { wealth: 40, well: 40 },
+    pass: { text: "小雨和她的鄰居們撐過了這一波，社區反而更團結。", fx: { conn: 8 } },
+    fail: { text: "失業潮吞沒了小雨的生活。街上到處是排隊領物資的人。", fx: { well: -12, conn: -8 } }
+  }
 ];

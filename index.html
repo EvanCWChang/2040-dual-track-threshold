@@ -12,7 +12,7 @@
 <!-- 主選單 -->
 <section id="menu" class="screen active">
   <div class="menu-box">
-    <p class="kicker">PROTOTYPE v0.2</p>
+    <p class="kicker">PROTOTYPE v0.3</p>
     <h1>2040<span>：雙軌臨界</span></h1>
     <p class="tagline">十年。兩個人。一個奇點。<br>你同時是推動 AI 的科學家，也是被 AI 改變人生的平民。</p>
     <div class="menu-buttons">
@@ -27,7 +27,9 @@
         <li>每一年分成<b class="sci-c">科學家視角</b>與<b class="civ-c">平民視角</b>兩個抉擇，有時還會遇到<b class="crisis-c">危機</b>。</li>
         <li>年末時，兩條軌道會互相影響：公信力太低會撕裂社會，平民富足則會帶來研究資金。</li>
         <li>任何一項數值歸零，這條時間線就結束。撐到 2040 年，你在「臨界前夜」的決定與一路走來的路線，會決定結局。</li>
-        <li>數值太低會引來危機，太高也很難維持。科學家的決定，常常會在一兩年後落到平民身上。</li>
+        <li>數值太低會引來危機；<b>算力或資金衝到 100 也會失敗</b>（AI 失控、被資本吞併）。</li>
+        <li>每年要替小雨決定家計簿；奇數年末要簽一條永久生效的時代法案。畫面上方會提醒你下一個考驗的門檻。</li>
+        <li>科學家的決定，常常會在一兩年後落到平民身上。</li>
         <li>每次結束都會得到<b>歷史碎片</b>，可以在阿卡西圖書館解鎖永久能力。經歷過的事，可能會以「前世回音」回來找你。</li>
         <li>鍵盤：按 1 / 2 / 3 選擇，Enter 繼續。</li>
       </ul>
@@ -41,6 +43,7 @@
   <header class="topbar">
     <button id="btn-quit" class="ghost tiny">☰ 選單</button>
     <div class="year"><span id="year">2030</span></div>
+    <div id="milestone" class="milestone"></div>
     <div class="sing">
       <label>奇點進度 <b id="sing-val">0%</b></label>
       <div class="bar"><div id="sing-fill" class="fill"></div></div>
@@ -65,11 +68,13 @@
 
     <aside class="panel civ">
       <h2>平民<small>林小雨</small></h2>
+      <p class="mood">狀態：<b id="civ-mood"></b></p>
       <div class="stat" data-stat="wealth"><label>財富</label><div class="bar"><div class="fill"></div></div><span class="val"></span></div>
       <div class="stat" data-stat="well"><label>福祉</label><div class="bar"><div class="fill"></div></div><span class="val"></span></div>
       <div class="stat" data-stat="conn"><label>社會連結</label><div class="bar"><div class="fill"></div></div><span class="val"></span></div>
     </aside>
   </main>
+  <footer id="laws" class="laws"></footer>
 </section>
 
 <!-- 結局 -->

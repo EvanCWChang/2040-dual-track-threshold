@@ -4,15 +4,19 @@
 (() => {
   "use strict";
 
-  const START_YEAR = 2030, END_YEAR = 2039, RUN_VERSION = 2;
+  const START_YEAR = 2030, END_YEAR = 2039, RUN_VERSION = 3;
   const SING_CAP_BEFORE_END = 95; // 2039 前奇點最多到 95%，最後一步由「臨界前夜」決定
   const STAT_KEYS = ["fund", "comp", "trust", "wealth", "well", "conn"];
   const LABELS = {
     fund: "資金", comp: "算力", trust: "公信力", sing: "奇點進度",
     wealth: "財富", well: "福祉", conn: "社會連結"
   };
-  const PHASE_NAME = { sci: "科學家視角", civ: "平民視角", crisis: "危機" };
+  const PHASE_NAME = { sci: "科學家視角", civ: "平民視角", home: "平民視角 ・ 家計簿", crisis: "危機", law: "時代法案" };
+  const PHASE_ORDER = { sci: "civ", civ: "home", home: "crisis", crisis: "law", law: "yearEnd" };
   const EVENT_BY_ID = Object.fromEntries(EVENTS.map(e => [e.id, e]));
+  const LAW_BY_ID = Object.fromEntries(LAWS.map(l => [l.id, l]));
+  const getEvent = id => EVENT_BY_ID[id] || (run.dyn && run.dyn[id]);
+  const DANGER_HIGH = { comp: 85, fund: 85 }; // Reigns 式雙向邊界：這兩項到 100 也會失敗
   const $ = id => document.getElementById(id);
   const clamp = v => Math.max(0, Math.min(100, v));
   const rand = arr => arr[Math.floor(Math.random() * arr.length)];
@@ -55,7 +59,10 @@
       // 例行收支（合併成一行顯示）
       if (s.trust >= 40) add("fund", 4, "研究補助", true);
       add("sing", 4 + Math.floor(s.comp / 20), "算力推進", true);
-      if (s.comp < 70) add("wealth", 4, "工作收入", true);
+      for (const id of run.laws) {
+        const law = LAW_BY_ID[id];
+        for (const [k, v] of Object.entries(law.fx)) add(k, v, law.name, true);
+      }
       // 雙軌聯動與壓力
       if (s.trust < 40) add("fund", -6, "失去信任，政府刪減補助");
       if (s.comp >= 70) add("well", -4, "自動化加速，取代更多工作");
@@ -64,7 +71,14 @@
       if (s.wealth < 30) add("trust", -4, "人民貧困，遷怒科技業");
       if (s.conn < 30) add("trust", -5, "社會碎裂，謠言四起");
       if (s.well >= 65 && s.trust >= 60) add("sing", 3, "社會支持研究，雙軌共榮");
-      if (run.year >= 2035) add("well", -3, "時代變化太快，焦慮蔓延");
+      if (run.year >= 2035 && s.comp >= 60) add("well", -3, "時代變化太快，焦慮蔓延");
+      // 看得到的考驗
+      const m = MILESTONES.find(x => x.year === run.year);
+      if (m) {
+        const ok = Object.entries(m.req).every(([k, v]) => s[k] >= v);
+        const r = ok ? m.pass : m.fail;
+        Object.entries(r.fx).forEach(([k, v], i) => add(k, v, i ? "" : `${ok ? "✓ 通過" : "✗ 未通過"}「${m.title}」：${r.text}`));
+      }
       // 高檔衰減：越高越難維持
       for (const k of STAT_KEYS) if (s[k] > 75) add(k, -4, `${LABELS[k]}過高，維持成本上升`);
       // 奇點上限：2039 年前不會直接爆表
@@ -74,7 +88,8 @@
       return log;
     },
     dead() {
-      for (const k of STAT_KEYS) if (run.stats[k] <= 0) return k;
+      for (const k of STAT_KEYS) if (run.stats[k] <= 0) return { k, high: false };
+      for (const k of Object.keys(DANGER_HIGH)) if (run.stats[k] >= 100) return { k, high: true };
       return null;
     }
   };
@@ -83,6 +98,8 @@
   const EventMgr = {
     pick(phase) {
       const y = run.year;
+      if (phase === "home") return EventMgr.homeEvent();
+      if (phase === "law") return LAW_YEARS.includes(y) ? EventMgr.lawEvent() : null;
       // 1. 被前一個選項串接的事件
       const qi = run.queue.findIndex(q => q.phase === phase && q.year <= y);
       if (qi >= 0) return EVENT_BY_ID[run.queue.splice(qi, 1)[0].id];
@@ -98,6 +115,34 @@
       const pool = EVENTS.filter(e => e.phase === phase && !e.fixed && !e.chain && !e.when &&
         e.years[0] <= y && y <= e.years[1] && !run.used.includes(e.id));
       return pool.length ? rand(pool) : null;
+    },
+    // Papers, Please 式家計簿：每年都要決定這一年怎麼過
+    homeEvent() {
+      const inc = run.stats.comp >= 70 ? 10 : 16;
+      const ev = {
+        id: "home_" + run.year, phase: "home", dynamic: true,
+        title: `${run.year} 年的家計簿`,
+        desc: `今年小雨的收入是 ${inc}${run.stats.comp >= 70 ? "（自動化讓工作變少了）" : ""}。房租、伙食、女兒的學費、媽媽的藥，全都要從這裡出。`,
+        choices: [
+          { text: "省吃儉用", result: "冰箱裡只有泡麵和雞蛋。存款多了一點。", fx: { wealth: inc - 6, well: -6 } },
+          { text: "正常過日子", result: "不多不少，月底還存下一點點。", fx: { wealth: inc - 12 } },
+          { text: "對家人好一點", result: "週末全家去吃了一頓火鍋。女兒笑得很開心。", fx: { wealth: inc - 18, well: 5, conn: 4 } }
+        ].map(c => ({ ...c, fx: Object.fromEntries(Object.entries(c.fx).filter(([, v]) => v)) }))
+      };
+      run.dyn[ev.id] = ev;
+      return ev;
+    },
+    // Frostpunk 式法案：三選一，永久生效
+    lawEvent() {
+      const pool = LAWS.filter(l => !run.laws.includes(l.id)).sort(() => Math.random() - .5).slice(0, 3);
+      const ev = {
+        id: "law_" + run.year, phase: "law", dynamic: true,
+        title: "簽署時代法案",
+        desc: "國會送來三份法案，你只能簽一份。簽了就不能撤回，往後每一年都會生效。",
+        choices: pool.map(l => ({ text: `${l.name}：${l.desc}`, result: `《${l.name}》正式生效。從明年起，它會一直跟著這個時代。`, fx: {}, law: l.id, preview: l.fx, flag: l.flag }))
+      };
+      run.dyn[ev.id] = ev;
+      return ev;
     },
     // 開局時根據跨局記憶安排「前世回音」
     lowCrisisPending() {
@@ -119,7 +164,7 @@
   function newRun() {
     const base = 50, has = u => meta.upgrades.includes(u);
     run = {
-      v: RUN_VERSION, flags: [],
+      v: RUN_VERSION, flags: [], laws: [], dyn: {},
       year: START_YEAR, phase: "sci", used: [], queue: [], history: [],
       resilienceUsed: false,
       stats: {
@@ -143,24 +188,24 @@
     const ev = EventMgr.pick(phase);
     if (!ev) return nextPhase();
     run.current = ev.id;
-    run.used.push(ev.id);
+    if (!ev.dynamic) run.used.push(ev.id);
     SaveSystem.saveRun(run);
     UI.showEvent(ev);
   }
 
   function nextPhase() {
-    const order = { sci: "civ", civ: "crisis", crisis: "yearEnd" };
-    enterPhase(order[run.phase]);
+    enterPhase(PHASE_ORDER[run.phase]);
   }
 
   function choose(i) {
-    const ev = EVENT_BY_ID[run.current];
+    const ev = getEvent(run.current);
     const c = ev.choices[i];
+    if (c.law) run.laws.push(c.law);
     const before = Economy.apply(c.fx);
     if (c.next) run.queue.push({ id: c.next, phase: EVENT_BY_ID[c.next].phase, year: run.year + 1 });
     if (c.flag && !run.flags.includes(c.flag)) run.flags.push(c.flag);
     run.history.push({ year: run.year, id: ev.id, choice: i });
-    if (!meta.experienced.includes(ev.id)) { meta.experienced.push(ev.id); SaveSystem.saveMeta(meta); }
+    if (!ev.dynamic && !meta.experienced.includes(ev.id)) { meta.experienced.push(ev.id); SaveSystem.saveMeta(meta); }
     run.current = null;
     SaveSystem.saveRun(run);
     UI.showResult(c, before, () => {
@@ -170,16 +215,18 @@
   }
 
   function checkDeath() {
-    const k = Economy.dead();
-    if (!k) return false;
+    const d = Economy.dead();
+    if (!d) return false;
+    const { k, high } = d;
     if (meta.upgrades.includes("resilience") && !run.resilienceUsed) {
       run.resilienceUsed = true;
-      run.stats[k] = 10;
-      UI.toast(`不屈意志發動：${LABELS[k]} 回復到 10`);
+      run.stats[k] = high ? 85 : 10;
+      UI.toast(`不屈意志發動：${LABELS[k]} 回到 ${run.stats[k]}`);
       UI.renderStats();
       return false;
     }
-    endRun(["fund", "trust", "comp"].includes(k) ? "shutdown" : "collapse", k);
+    if (high) endRun(k === "comp" ? "runaway" : "captured", k, true);
+    else endRun(["fund", "trust", "comp"].includes(k) ? "shutdown" : "collapse", k);
     return true;
   }
 
@@ -207,7 +254,7 @@
     return civ >= 55 ? "slow" : "stagnant";
   }
 
-  function endRun(endingId, cause) {
+  function endRun(endingId, cause, high) {
     const end = ENDINGS[endingId];
     const yearsBonus = run.year - START_YEAR;
     const isNew = !meta.endings.includes(endingId);
@@ -216,7 +263,7 @@
     if (isNew) meta.endings.push(endingId);
     SaveSystem.saveMeta(meta);
     SaveSystem.clearRun();
-    UI.showEnding(end, endingId, gained, isNew, cause);
+    UI.showEnding(end, endingId, gained, isNew, cause, high);
   }
 
   // ───────────── UI ─────────────
@@ -237,11 +284,18 @@
       $("year").textContent = run.year;
       $("sing-fill").style.width = Math.min(100, s.sing) + "%";
       $("sing-val").textContent = Math.min(100, s.sing) + "%";
+      const m = MILESTONES.find(x => x.year >= run.year);
+      $("milestone").innerHTML = m
+        ? `下一個考驗：<b>${m.year}「${m.title}」</b> ` + Object.entries(m.req).map(([k, v]) =>
+            `<span class="${s[k] >= v ? "ok" : "bad"}">${LABELS[k]} ≥ ${v}（目前 ${s[k]}）</span>`).join(" ")
+        : `最後的考驗：<b>2039「臨界前夜」</b>`;
+      $("civ-mood").textContent = mood(s);
+      $("laws").innerHTML = run.laws.length ? "已簽署：" + run.laws.map(id => `<span>${LAW_BY_ID[id].name}</span>`).join("") : "";
       for (const k of STAT_KEYS) {
         const row = document.querySelector(`[data-stat="${k}"]`);
         row.querySelector(".fill").style.width = s[k] + "%";
         row.querySelector(".val").textContent = s[k];
-        row.classList.toggle("danger", s[k] < 25);
+        row.classList.toggle("danger", s[k] < 25 || (DANGER_HIGH[k] && s[k] >= DANGER_HIGH[k]));
         if (prev && prev[k] !== s[k]) {
           row.classList.remove("up", "down"); void row.offsetWidth;
           row.classList.add(s[k] > prev[k] ? "up" : "down");
@@ -255,7 +309,7 @@
     },
     showEvent(ev) {
       this.screen("game");
-      this.setSide(ev.phase);
+      this.setSide(ev.phase === "home" ? "civ" : ev.phase);
       this.renderStats();
       $("phase-label").textContent = PHASE_NAME[ev.phase] + (ev.echo ? " ・ 前世回音" : "");
       $("card-title").textContent = ev.title;
@@ -266,7 +320,8 @@
       ev.choices.forEach((c, i) => {
         const b = document.createElement("button");
         b.className = "choice";
-        b.innerHTML = `<span>${c.text}</span>` + (foresight ? `<small>${fxArrows(c.fx)}</small>` : "");
+        const hint = c.preview ? `每年：${fxText(c.preview)}` : ev.phase === "home" ? fxText(c.fx) : foresight ? fxArrows(c.fx) : "";
+        b.innerHTML = `<span>${c.text}</span>` + (hint ? `<small>${hint}</small>` : "");
         b.onclick = () => choose(i);
         box.appendChild(b);
       });
@@ -293,7 +348,12 @@
       const routine = log.filter(l => l.routine), events = log.filter(l => !l.routine);
       const sign = v => (v > 0 ? "+" : "") + v;
       r.innerHTML = "<ul class='log'>" +
-        (routine.length ? `<li class="routine"><span>例行：${routine.map(l => l.why).join("、")}</span><b>${routine.map(l => `${LABELS[l.k]} ${sign(l.v)}`).join("　")}</b></li>` : "") +
+        (routine.length ? (() => {
+          const names = [...new Set(routine.map(l => l.why))], sum = {};
+          routine.forEach(l => sum[l.k] = (sum[l.k] || 0) + l.v);
+          const parts = Object.entries(sum).filter(([, v]) => v).map(([k, v]) => `${LABELS[k]} ${sign(v)}`);
+          return `<li class="routine"><span>例行：${names.join("、")}</span><b>${parts.join("　")}</b></li>`;
+        })() : "") +
         events.map(l => `<li><span>${l.why}</span><b class="${l.v > 0 ? "pos" : "neg"}">${LABELS[l.k]} ${sign(l.v)}</b></li>`).join("") +
         (events.length ? "" : "<li><span>這一年風平浪靜。</span></li>") + "</ul>";
       const box = $("choices"); box.innerHTML = "";
@@ -302,11 +362,11 @@
       b.textContent = run.year >= END_YEAR ? "迎接 2040 ▸" : `進入 ${run.year + 1} 年 ▸`;
       b.onclick = cont; box.appendChild(b);
     },
-    showEnding(end, id, gained, isNew, cause) {
+    showEnding(end, id, gained, isNew, cause, high) {
       this.screen("ending");
       $("ending-year").textContent = cause ? `${run.year} 年 ・ 時間線中斷` : "2040";
       $("ending-title").textContent = end.title;
-      $("ending-text").textContent = end.text + (cause ? `（${LABELS[cause]}歸零）` : "");
+      $("ending-text").textContent = end.text + (cause ? `（${LABELS[cause]}${high ? "衝破上限" : "歸零"}）` : "");
       const s = run.stats;
       $("ending-stats").innerHTML = ["sing", ...STAT_KEYS].map(k => `<span>${LABELS[k]} <b>${Math.min(100, s[k])}</b></span>`).join("");
       $("ending-shards").textContent = `獲得歷史碎片 ✦ ${gained}` + (isNew ? "（首次達成此結局 +2）" : "");
@@ -335,6 +395,15 @@
     }
   };
 
+  // This War of Mine 式狀態：數字背後是一個人
+  function mood(s) {
+    if (s.well < 25) return "崩潰邊緣";
+    if (s.conn < 25) return "孤立無援";
+    if (s.wealth < 25) return "快付不出房租";
+    if (s.well < 45) return "疲憊";
+    if (s.well >= 70 && s.conn >= 60) return "有餘裕";
+    return "還撐得住";
+  }
   function fxArrows(fx) {
     return Object.entries(fx || {}).map(([k, v]) => `${LABELS[k]}${v > 0 ? "↑" : "↓"}`).join("　");
   }
@@ -347,7 +416,7 @@
   $("btn-continue").onclick = () => {
     run = SaveSystem.loadRun();
     if (!run) return UI.menu();
-    if (run.current) return UI.showEvent(EVENT_BY_ID[run.current]);
+    if (run.current) return UI.showEvent(getEvent(run.current));
     if (run.phase === "yearEnd") { // 年末結算已套用過，直接進下一年
       if (run.year >= END_YEAR) return endRun(finalEnding());
       run.year++; return enterPhase("sci");
