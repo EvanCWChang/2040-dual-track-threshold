@@ -4,7 +4,8 @@
 (() => {
   "use strict";
 
-  const START_YEAR = 2030, END_YEAR = 2039;
+  const START_YEAR = 2030, END_YEAR = 2039, RUN_VERSION = 2;
+  const SING_CAP_BEFORE_END = 95; // 2039 前奇點最多到 95%，最後一步由「臨界前夜」決定
   const STAT_KEYS = ["fund", "comp", "trust", "wealth", "well", "conn"];
   const LABELS = {
     fund: "資金", comp: "算力", trust: "公信力", sing: "奇點進度",
@@ -25,7 +26,10 @@
     },
     defaultMeta: () => ({ shards: 0, upgrades: [], experienced: [], endings: [], runs: 0, lastEnding: null }),
     saveMeta(m) { localStorage.setItem(this.META, JSON.stringify(m)); },
-    loadRun() { try { return JSON.parse(localStorage.getItem(this.RUN)); } catch { return null; } },
+    loadRun() {
+      try { const r = JSON.parse(localStorage.getItem(this.RUN)); return r && r.v === RUN_VERSION ? r : null; }
+      catch { return null; }
+    },
     saveRun(r) { localStorage.setItem(this.RUN, JSON.stringify(r)); },
     clearRun() { localStorage.removeItem(this.RUN); },
     wipe() { localStorage.removeItem(this.RUN); localStorage.removeItem(this.META); }
@@ -47,17 +51,26 @@
     // 年末雙軌聯動
     yearEnd() {
       const s = run.stats, log = [];
-      const add = (k, v, why) => { if (!v) return; Economy.apply({ [k]: v }); log.push({ k, v, why }); };
-      if (s.trust >= 40) add("fund", 4, "政府年度研究補助");
-      else add("fund", -6, "失去信任，補助遭刪減");
-      add("sing", 3 + Math.floor(s.comp / 10), "全球 AI 競賽與算力推進奇點");
-      add("wealth", s.comp >= 70 ? 0 : 4, "一年的工作收入");
+      const add = (k, v, why, routine) => { if (!v) return; Economy.apply({ [k]: v }); log.push({ k, v, why, routine }); };
+      // 例行收支（合併成一行顯示）
+      if (s.trust >= 40) add("fund", 4, "研究補助", true);
+      add("sing", 4 + Math.floor(s.comp / 20), "算力推進", true);
+      if (s.comp < 70) add("wealth", 4, "工作收入", true);
+      // 雙軌聯動與壓力
+      if (s.trust < 40) add("fund", -6, "失去信任，政府刪減補助");
+      if (s.comp >= 70) add("well", -4, "自動化加速，取代更多工作");
       if (s.trust < 30) add("conn", -8, "公信力低落，社會對立加劇");
       if (s.wealth > 70) add("fund", 6, "平民富足，稅收轉為研究資金");
       if (s.wealth < 30) add("trust", -4, "人民貧困，遷怒科技業");
-      if (s.comp >= 70) add("well", -4, "自動化加速，取代更多工作");
       if (s.conn < 30) add("trust", -5, "社會碎裂，謠言四起");
       if (s.well >= 65 && s.trust >= 60) add("sing", 3, "社會支持研究，雙軌共榮");
+      if (run.year >= 2035) add("well", -3, "時代變化太快，焦慮蔓延");
+      // 高檔衰減：越高越難維持
+      for (const k of STAT_KEYS) if (s[k] > 75) add(k, -4, `${LABELS[k]}過高，維持成本上升`);
+      // 奇點上限：2039 年前不會直接爆表
+      if (run.year < END_YEAR && s.sing > SING_CAP_BEFORE_END) {
+        add("sing", SING_CAP_BEFORE_END - s.sing, "奇點已在門口，等待最後的決定");
+      }
       return log;
     },
     dead() {
@@ -76,12 +89,20 @@
       // 2. 該年固定劇情
       const fixed = EVENTS.find(e => e.fixed && e.phase === phase && e.years[0] === y && !run.used.includes(e.id));
       if (fixed) return fixed;
-      // 3. 隨機抽
-      const pool = EVENTS.filter(e => e.phase === phase && !e.fixed && !e.chain &&
+      // 3. 危機：數值過低時，對應的危機必定出現
+      if (phase === "crisis") {
+        const forced = EVENTS.find(e => e.when && !run.used.includes(e.id) && run.stats[e.when.stat] < e.when.below);
+        if (forced) return forced;
+      }
+      // 4. 隨機抽
+      const pool = EVENTS.filter(e => e.phase === phase && !e.fixed && !e.chain && !e.when &&
         e.years[0] <= y && y <= e.years[1] && !run.used.includes(e.id));
       return pool.length ? rand(pool) : null;
     },
     // 開局時根據跨局記憶安排「前世回音」
+    lowCrisisPending() {
+      return EVENTS.some(e => e.when && !run.used.includes(e.id) && run.stats[e.when.stat] < e.when.below);
+    },
     scheduleEchoes() {
       const echoes = EVENTS.filter(e => e.echo && (
         (e.echo.event && meta.experienced.includes(e.echo.event)) ||
@@ -98,10 +119,11 @@
   function newRun() {
     const base = 50, has = u => meta.upgrades.includes(u);
     run = {
+      v: RUN_VERSION, flags: [],
       year: START_YEAR, phase: "sci", used: [], queue: [], history: [],
       resilienceUsed: false,
       stats: {
-        fund: base + (has("seed_fund") ? 10 : 0), comp: 30, trust: base + (has("seed_trust") ? 10 : 0),
+        fund: base + (has("seed_fund") ? 10 : 0), comp: 40, trust: base + (has("seed_trust") ? 10 : 0),
         wealth: base, well: base, conn: base + (has("seed_conn") ? 10 : 0), sing: 0
       },
       current: null
@@ -113,9 +135,9 @@
   function enterPhase(phase) {
     run.phase = phase;
     if (phase === "crisis") {
-      const s = run.stats;
-      const low = STAT_KEYS.some(k => s[k] < 25);
-      if (!(low || Math.random() < 0.35) || run.year === START_YEAR) return enterPhase("yearEnd");
+      const chance = 0.2 + 0.06 * (run.year - START_YEAR); // 越接近 2040 越動盪
+      const queued = run.queue.some(q => q.phase === "crisis" && q.year <= run.year);
+      if (run.year === START_YEAR || !(queued || EventMgr.lowCrisisPending() || Math.random() < chance)) return enterPhase("yearEnd");
     }
     if (phase === "yearEnd") return yearEnd();
     const ev = EventMgr.pick(phase);
@@ -135,7 +157,8 @@
     const ev = EVENT_BY_ID[run.current];
     const c = ev.choices[i];
     const before = Economy.apply(c.fx);
-    if (c.next) run.queue.push({ id: c.next, phase: ev.phase, year: run.year + 1 });
+    if (c.next) run.queue.push({ id: c.next, phase: EVENT_BY_ID[c.next].phase, year: run.year + 1 });
+    if (c.flag && !run.flags.includes(c.flag)) run.flags.push(c.flag);
     run.history.push({ year: run.year, id: ev.id, choice: i });
     if (!meta.experienced.includes(ev.id)) { meta.experienced.push(ev.id); SaveSystem.saveMeta(meta); }
     run.current = null;
@@ -165,17 +188,20 @@
     SaveSystem.saveRun(run);
     UI.showYearEnd(log, () => {
       if (checkDeath()) return;
-      if (run.stats.sing >= 100 || run.year >= END_YEAR) return endRun(finalEnding());
+      if (run.year >= END_YEAR) return endRun(finalEnding());
       run.year++;
       enterPhase("sci");
     });
   }
 
+  // 結局看「路線」（旗標）＋最終數值
   function finalEnding() {
-    const s = run.stats, civ = (s.wealth + s.well + s.conn) / 3;
+    const s = run.stats, civ = (s.wealth + s.well + s.conn) / 3, f = run.flags;
+    if (f.includes("unplugged")) return "unplugged";
     if (s.sing >= 100) {
-      if (civ >= 65 && s.trust >= 60) return "harmony";
+      if (f.includes("military") && s.trust < 50) return "iron_dawn";
       if (civ < 45 || s.conn < 40) return "lonely_god";
+      if (f.includes("vote") && civ >= 55 && s.trust >= 55) return "harmony";
       return "dawn";
     }
     return civ >= 55 ? "slow" : "stagnant";
@@ -240,7 +266,7 @@
       ev.choices.forEach((c, i) => {
         const b = document.createElement("button");
         b.className = "choice";
-        b.innerHTML = `<span>${c.text}</span>` + (foresight ? `<small>${fxText(c.fx)}</small>` : "");
+        b.innerHTML = `<span>${c.text}</span>` + (foresight ? `<small>${fxArrows(c.fx)}</small>` : "");
         b.onclick = () => choose(i);
         box.appendChild(b);
       });
@@ -264,12 +290,16 @@
       $("card-title").textContent = `${run.year} 年結束`;
       $("card-desc").textContent = "兩條軌道互相牽動。這一年的選擇，開始產生連鎖效應：";
       const r = $("card-result"); r.hidden = false;
-      r.innerHTML = "<ul class='log'>" + log.map(l =>
-        `<li><span>${l.why}</span><b class="${l.v > 0 ? "pos" : "neg"}">${LABELS[l.k]} ${l.v > 0 ? "+" : ""}${l.v}</b></li>`).join("") + "</ul>";
+      const routine = log.filter(l => l.routine), events = log.filter(l => !l.routine);
+      const sign = v => (v > 0 ? "+" : "") + v;
+      r.innerHTML = "<ul class='log'>" +
+        (routine.length ? `<li class="routine"><span>例行：${routine.map(l => l.why).join("、")}</span><b>${routine.map(l => `${LABELS[l.k]} ${sign(l.v)}`).join("　")}</b></li>` : "") +
+        events.map(l => `<li><span>${l.why}</span><b class="${l.v > 0 ? "pos" : "neg"}">${LABELS[l.k]} ${sign(l.v)}</b></li>`).join("") +
+        (events.length ? "" : "<li><span>這一年風平浪靜。</span></li>") + "</ul>";
       const box = $("choices"); box.innerHTML = "";
       const b = document.createElement("button");
       b.className = "choice primary";
-      b.textContent = run.year >= END_YEAR || run.stats.sing >= 100 ? "迎接 2040 ▸" : `進入 ${run.year + 1} 年 ▸`;
+      b.textContent = run.year >= END_YEAR ? "迎接 2040 ▸" : `進入 ${run.year + 1} 年 ▸`;
       b.onclick = cont; box.appendChild(b);
     },
     showEnding(end, id, gained, isNew, cause) {
@@ -305,6 +335,9 @@
     }
   };
 
+  function fxArrows(fx) {
+    return Object.entries(fx || {}).map(([k, v]) => `${LABELS[k]}${v > 0 ? "↑" : "↓"}`).join("　");
+  }
   function fxText(fx) {
     return Object.entries(fx || {}).map(([k, v]) => `${LABELS[k]} ${v > 0 ? "+" : ""}${v}`).join("　");
   }
@@ -316,7 +349,7 @@
     if (!run) return UI.menu();
     if (run.current) return UI.showEvent(EVENT_BY_ID[run.current]);
     if (run.phase === "yearEnd") { // 年末結算已套用過，直接進下一年
-      if (run.stats.sing >= 100 || run.year >= END_YEAR) return endRun(finalEnding());
+      if (run.year >= END_YEAR) return endRun(finalEnding());
       run.year++; return enterPhase("sci");
     }
     nextPhase();

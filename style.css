@@ -102,6 +102,8 @@ h1 span { font-size: .55em; }
 .log { list-style: none; padding: 0; margin: 0; }
 .log li { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0; border-bottom: 1px dashed var(--line); font-size: .92rem; }
 .log li:last-child { border: 0; }
+.log li.routine { color: var(--muted); font-size: .85rem; }
+.log li.routine b { font-weight: 400; }
 .pos { color: var(--pos); } .neg { color: var(--neg); }
 .choices { display: flex; flex-direction: column; gap: .6rem; margin-top: 1.2rem; }
 .choice { text-align: left; display: flex; flex-direction: column; padding: .8em 1.1em; }
