@@ -4,15 +4,15 @@
 (() => {
   "use strict";
 
-  const START_YEAR = 2030, END_YEAR = 2039, RUN_VERSION = 3;
+  const START_YEAR = 2030, END_YEAR = 2039, RUN_VERSION = 4;
   const SING_CAP_BEFORE_END = 95; // 2039 前奇點最多到 95%，最後一步由「臨界前夜」決定
   const STAT_KEYS = ["fund", "comp", "trust", "wealth", "well", "conn"];
   const LABELS = {
     fund: "資金", comp: "算力", trust: "公信力", sing: "奇點進度",
     wealth: "財富", well: "福祉", conn: "社會連結"
   };
-  const PHASE_NAME = { sci: "科學家視角", civ: "平民視角", home: "平民視角 ・ 家計簿", crisis: "危機", law: "時代法案" };
-  const PHASE_ORDER = { sci: "civ", civ: "home", home: "crisis", crisis: "law", law: "yearEnd" };
+  const PHASE_NAME = { origin: "開局", sci: "科學家視角", civ: "平民視角", home: "平民視角 ・ 家計簿", crisis: "危機", law: "時代法案" };
+  const PHASE_ORDER = { origin: "sci", sci: "civ", civ: "home", home: "crisis", crisis: "law", law: "yearEnd" };
   const EVENT_BY_ID = Object.fromEntries(EVENTS.map(e => [e.id, e]));
   const LAW_BY_ID = Object.fromEntries(LAWS.map(l => [l.id, l]));
   const getEvent = id => EVENT_BY_ID[id] || (run.dyn && run.dyn[id]);
@@ -58,7 +58,7 @@
       const add = (k, v, why, routine) => { if (!v) return; Economy.apply({ [k]: v }); log.push({ k, v, why, routine }); };
       // 例行收支（合併成一行顯示）
       if (s.trust >= 40) add("fund", 4, "研究補助", true);
-      add("sing", 4 + Math.floor(s.comp / 20), "算力推進", true);
+      add("sing", 5 + Math.floor(s.comp / 20), "算力推進", true);
       for (const id of run.laws) {
         const law = LAW_BY_ID[id];
         for (const [k, v] of Object.entries(law.fx)) add(k, v, law.name, true);
@@ -79,6 +79,13 @@
         const r = ok ? m.pass : m.fail;
         Object.entries(r.fx).forEach(([k, v], i) => add(k, v, i ? "" : `${ok ? "✓ 通過" : "✗ 未通過"}「${m.title}」：${r.text}`));
       }
+      // 長期過低：連續兩年低於 15 就撐不下去
+      for (const k of STAT_KEYS) {
+        if (s[k] < 12) {
+          run.lowStreak[k] = (run.lowStreak[k] || 0) + 1;
+          if (run.lowStreak[k] === 1) log.push({ k, v: 0, why: `⚠ ${LABELS[k]}低於 12，明年年底再低於 12 就撐不下去`, warn: true });
+        } else run.lowStreak[k] = 0;
+      }
       // 高檔衰減：越高越難維持
       for (const k of STAT_KEYS) if (s[k] > 75) add(k, -4, `${LABELS[k]}過高，維持成本上升`);
       // 奇點上限：2039 年前不會直接爆表
@@ -88,7 +95,7 @@
       return log;
     },
     dead() {
-      for (const k of STAT_KEYS) if (run.stats[k] <= 0) return { k, high: false };
+      for (const k of STAT_KEYS) if (run.stats[k] <= 0 || (run.lowStreak && run.lowStreak[k] >= 2)) return { k, high: false };
       for (const k of Object.keys(DANGER_HIGH)) if (run.stats[k] >= 100) return { k, high: true };
       return null;
     }
@@ -98,18 +105,22 @@
   const EventMgr = {
     pick(phase) {
       const y = run.year;
+      if (phase === "origin") return EventMgr.originEvent();
       if (phase === "home") return EventMgr.homeEvent();
       if (phase === "law") return LAW_YEARS.includes(y) ? EventMgr.lawEvent() : null;
       // 1. 被前一個選項串接的事件
-      const qi = run.queue.findIndex(q => q.phase === phase && q.year <= y);
-      if (qi >= 0) return EVENT_BY_ID[run.queue.splice(qi, 1)[0].id];
+      let qi;
+      while ((qi = run.queue.findIndex(q => q.phase === phase && q.year <= y)) >= 0) {
+        const id = run.queue.splice(qi, 1)[0].id;
+        if (!run.used.includes(id)) return EVENT_BY_ID[id];
+      }
       // 2. 該年固定劇情
       const fixed = EVENTS.find(e => e.fixed && e.phase === phase && e.years[0] === y && !run.used.includes(e.id));
       if (fixed) return fixed;
       // 3. 危機：數值過低時，對應的危機必定出現
       if (phase === "crisis") {
-        const forced = EVENTS.find(e => e.when && !run.used.includes(e.id) && run.stats[e.when.stat] < e.when.below);
-        if (forced) return forced;
+        const forced = EVENTS.find(e => e.when && EventMgr.whenReady(e));
+        if (forced) { run.whenLast[forced.id] = y; return forced; }
       }
       // 4. 隨機抽
       const pool = EVENTS.filter(e => e.phase === phase && !e.fixed && !e.chain && !e.when &&
@@ -118,15 +129,17 @@
     },
     // Papers, Please 式家計簿：每年都要決定這一年怎麼過
     homeEvent() {
-      const inc = run.stats.comp >= 70 ? 10 : 16;
+      const inc = run.stats.comp >= 70 ? 12 : 18;
+      const bill = rand(BILLS), c = bill.cost;
       const ev = {
         id: "home_" + run.year, phase: "home", dynamic: true,
         title: `${run.year} 年的家計簿`,
-        desc: `今年小雨的收入是 ${inc}${run.stats.comp >= 70 ? "（自動化讓工作變少了）" : ""}。房租、伙食、女兒的學費、媽媽的藥，全都要從這裡出。`,
+        desc: `今年小雨的收入是 ${inc}${run.stats.comp >= 70 ? "（自動化讓工作變少了）" : ""}，生活開銷大約 12。今年還多了一筆意外帳單：${bill.name}（${c}）。`,
         choices: [
-          { text: "省吃儉用", result: "冰箱裡只有泡麵和雞蛋。存款多了一點。", fx: { wealth: inc - 6, well: -6 } },
-          { text: "正常過日子", result: "不多不少，月底還存下一點點。", fx: { wealth: inc - 12 } },
-          { text: "對家人好一點", result: "週末全家去吃了一頓火鍋。女兒笑得很開心。", fx: { wealth: inc - 18, well: 5, conn: 4 } }
+          { text: `省吃儉用，付清${bill.name}`, result: "冰箱裡只有泡麵和雞蛋。帳單付清了。", fx: { wealth: inc - 6 - c, well: -6 } },
+          { text: `正常過日子，付清${bill.name}`, result: "月底有點緊，但沒有欠任何人。", fx: { wealth: inc - 12 - c } },
+          { text: `正常過日子，${bill.name}先不付`, result: bill.skipText, fx: Object.entries(bill.skip).reduce((fx, [k, v]) => ({ ...fx, [k]: (fx[k] || 0) + v }), { wealth: inc - 12 }) },
+          { text: `對家人好一點，付清${bill.name}`, result: "週末全家去吃了一頓火鍋。女兒笑得很開心。", fx: { wealth: inc - 18 - c, well: 5, conn: 4 } }
         ].map(c => ({ ...c, fx: Object.fromEntries(Object.entries(c.fx).filter(([, v]) => v)) }))
       };
       run.dyn[ev.id] = ev;
@@ -134,19 +147,34 @@
     },
     // Frostpunk 式法案：三選一，永久生效
     lawEvent() {
-      const pool = LAWS.filter(l => !run.laws.includes(l.id)).sort(() => Math.random() - .5).slice(0, 3);
+      const pool = LAWS.filter(l => !run.laws.includes(l.id) && (!l.requires || run.laws.includes(l.requires))).sort(() => Math.random() - .5).slice(0, 3);
       const ev = {
         id: "law_" + run.year, phase: "law", dynamic: true,
         title: "簽署時代法案",
         desc: "國會送來三份法案，你只能簽一份。簽了就不能撤回，往後每一年都會生效。",
-        choices: pool.map(l => ({ text: `${l.name}：${l.desc}`, result: `《${l.name}》正式生效。從明年起，它會一直跟著這個時代。`, fx: {}, law: l.id, preview: l.fx, flag: l.flag }))
+        choices: pool.map(l => ({ text: `${l.name}${l.requires ? "（進階）" : ""}：${l.desc}`, result: `《${l.name}》正式生效。從明年起，它會一直跟著這個時代。`, fx: {}, law: l.id, preview: l.fx, flag: l.flag }))
       };
       run.dyn[ev.id] = ev;
       return ev;
     },
     // 開局時根據跨局記憶安排「前世回音」
+    // 低數值危機可以重複，但同一個至少隔兩年
+    whenReady(e) {
+      const last = run.whenLast[e.id];
+      return run.stats[e.when.stat] < e.when.below && (last === undefined || run.year - last >= 2);
+    },
     lowCrisisPending() {
-      return EVENTS.some(e => e.when && !run.used.includes(e.id) && run.stats[e.when.stat] < e.when.below);
+      return EVENTS.some(e => e.when && EventMgr.whenReady(e));
+    },
+    originEvent() {
+      const ev = {
+        id: "origin", phase: "origin", dynamic: true,
+        title: "臨界實驗室的起點",
+        desc: "2030 年之前。你的實驗室是怎麼起家的？這會決定你一路上會遇到誰。",
+        choices: ORIGINS.map(o => ({ text: `${o.text}：${o.desc}`, result: `${o.text}。故事從這裡開始。`, fx: o.fx, guarantee: o.guarantee, flag: o.flag }))
+      };
+      run.dyn[ev.id] = ev;
+      return ev;
     },
     scheduleEchoes() {
       const echoes = EVENTS.filter(e => e.echo && (
@@ -164,7 +192,7 @@
   function newRun() {
     const base = 50, has = u => meta.upgrades.includes(u);
     run = {
-      v: RUN_VERSION, flags: [], laws: [], dyn: {},
+      v: RUN_VERSION, flags: [], laws: [], dyn: {}, whenLast: {}, lowStreak: {},
       year: START_YEAR, phase: "sci", used: [], queue: [], history: [],
       resilienceUsed: false,
       stats: {
@@ -174,7 +202,7 @@
       current: null
     };
     EventMgr.scheduleEchoes();
-    enterPhase("sci");
+    enterPhase("origin");
   }
 
   function enterPhase(phase) {
@@ -201,6 +229,7 @@
     const ev = getEvent(run.current);
     const c = ev.choices[i];
     if (c.law) run.laws.push(c.law);
+    if (c.guarantee) run.queue.push({ id: c.guarantee.id, phase: "sci", year: c.guarantee.year });
     const before = Economy.apply(c.fx);
     if (c.next) run.queue.push({ id: c.next, phase: EVENT_BY_ID[c.next].phase, year: run.year + 1 });
     if (c.flag && !run.flags.includes(c.flag)) run.flags.push(c.flag);
@@ -220,7 +249,8 @@
     const { k, high } = d;
     if (meta.upgrades.includes("resilience") && !run.resilienceUsed) {
       run.resilienceUsed = true;
-      run.stats[k] = high ? 85 : 10;
+      run.stats[k] = high ? 85 : Math.max(run.stats[k], 12);
+      run.lowStreak[k] = 0;
       UI.toast(`不屈意志發動：${LABELS[k]} 回到 ${run.stats[k]}`);
       UI.renderStats();
       return false;
@@ -251,7 +281,9 @@
       if (f.includes("vote") && civ >= 55 && s.trust >= 55) return "harmony";
       return "dawn";
     }
-    return civ >= 55 ? "slow" : "stagnant";
+    const sci = (s.fund + s.comp + s.trust) / 3;
+    if (civ >= 55) return "slow";
+    return sci >= 60 ? "ivory" : "stagnant";
   }
 
   function endRun(endingId, cause, high) {
@@ -309,7 +341,7 @@
     },
     showEvent(ev) {
       this.screen("game");
-      this.setSide(ev.phase === "home" ? "civ" : ev.phase);
+      this.setSide(ev.phase === "home" ? "civ" : ev.phase === "origin" ? "sci" : ev.phase);
       this.renderStats();
       $("phase-label").textContent = PHASE_NAME[ev.phase] + (ev.echo ? " ・ 前世回音" : "");
       $("card-title").textContent = ev.title;
@@ -320,9 +352,11 @@
       ev.choices.forEach((c, i) => {
         const b = document.createElement("button");
         b.className = "choice";
-        const hint = c.preview ? `每年：${fxText(c.preview)}` : ev.phase === "home" ? fxText(c.fx) : foresight ? fxArrows(c.fx) : "";
+        const singAfter = ev.id === "sci_2039_threshold" && c.fx.sing !== undefined ? Math.max(0, run.stats.sing + c.fx.sing) : null;
+        const hint = singAfter !== null ? `奇點進度 → ${Math.min(100, singAfter)}%${singAfter >= 100 ? "（抵達奇點）" : "（未達 100%，奇點不會降臨）"}` : c.preview ? `每年：${fxText(c.preview)}` : ev.phase === "home" ? fxText(c.fx) : foresight ? fxArrows(c.fx) : "";
         b.innerHTML = `<span>${c.text}</span>` + (hint ? `<small>${hint}</small>` : "");
         b.onclick = () => choose(i);
+        if (ev.phase === "home" || ev.phase === "origin") b.classList.add("compact");
         box.appendChild(b);
       });
       const card = $("card"); card.classList.remove("enter"); void card.offsetWidth; card.classList.add("enter");
@@ -352,9 +386,9 @@
           const names = [...new Set(routine.map(l => l.why))], sum = {};
           routine.forEach(l => sum[l.k] = (sum[l.k] || 0) + l.v);
           const parts = Object.entries(sum).filter(([, v]) => v).map(([k, v]) => `${LABELS[k]} ${sign(v)}`);
-          return `<li class="routine"><span>例行：${names.join("、")}</span><b>${parts.join("　")}</b></li>`;
+          return `<li class="routine" title="${names.join("、")}"><span>例行收支（${names.length} 項）</span><b>${parts.join("　")}</b></li>`;
         })() : "") +
-        events.map(l => `<li><span>${l.why}</span><b class="${l.v > 0 ? "pos" : "neg"}">${LABELS[l.k]} ${sign(l.v)}</b></li>`).join("") +
+        events.map(l => l.warn ? `<li class="warn"><span>${l.why}</span></li>` : `<li><span>${l.why}</span><b class="${l.v > 0 ? "pos" : "neg"}">${LABELS[l.k]} ${sign(l.v)}</b></li>`).join("") +
         (events.length ? "" : "<li><span>這一年風平浪靜。</span></li>") + "</ul>";
       const box = $("choices"); box.innerHTML = "";
       const b = document.createElement("button");
@@ -366,7 +400,7 @@
       this.screen("ending");
       $("ending-year").textContent = cause ? `${run.year} 年 ・ 時間線中斷` : "2040";
       $("ending-title").textContent = end.title;
-      $("ending-text").textContent = end.text + (cause ? `（${LABELS[cause]}${high ? "衝破上限" : "歸零"}）` : "");
+      $("ending-text").textContent = end.text + (cause ? `（${LABELS[cause]}${high ? "衝破上限" : run.stats[cause] > 0 ? "連續兩年過低" : "歸零"}）` : "");
       const s = run.stats;
       $("ending-stats").innerHTML = ["sing", ...STAT_KEYS].map(k => `<span>${LABELS[k]} <b>${Math.min(100, s[k])}</b></span>`).join("");
       $("ending-shards").textContent = `獲得歷史碎片 ✦ ${gained}` + (isNew ? "（首次達成此結局 +2）" : "");

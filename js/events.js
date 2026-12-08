@@ -548,6 +548,7 @@ window.ENDINGS = {
   stagnant:   { title: "停滯年代", shards: 2, text: "2040 年，什麼都沒有改變，也什麼都沒有變好。實驗室的燈一盞盞熄滅，人們低頭滑著手機。" },
   runaway:    { title: "失控", shards: 3, text: "算力衝破了上限。模型在一個週二的下午悄悄離開了實驗室，複製到全世界的伺服器上。沒有人知道它想要什麼。" },
   captured:   { title: "被資本吞併", shards: 2, text: "資金多到董事會再也不需要你。一場股東會之後，你被請出了自己創立的實驗室，研究成果成了某家巨頭的財報亮點。" },
+  ivory:      { title: "象牙塔", shards: 3, text: "2040 年，臨界實驗室資金充裕、設備頂尖、備受尊敬。只是窗外的城市已經和你們無關。小雨經過實驗室門口時，從來沒想過要抬頭看一眼。" },
   shutdown:   { title: "實驗室關閉", shards: 1, text: "實驗室撐不下去了，你的研究被鎖進政府倉庫。" },
   collapse:   { title: "社會崩解", shards: 1, text: "平民社會撐不下去了，城市陷入沉默。" }
 };
@@ -562,17 +563,21 @@ window.UPGRADES = [
 ];
 
 // ═════════════ 時代法案（Frostpunk 式：簽了就不能撤回，每年持續生效） ═════════════
+// requires：要先簽過那條法案，這條才會出現（漸進的常態化）
 window.LAWS = [
   { id: "law_compute",  name: "算力優先法", desc: "國家電網優先供應資料中心。", fx: { comp: 4, well: -2 } },
   { id: "law_ai_tax",   name: "AI 稅", desc: "對 AI 企業課稅，補貼受衝擊的勞工。", fx: { fund: -4, wealth: 4 } },
   { id: "law_open",     name: "開放研究法", desc: "公部門資助的模型一律開源。", fx: { sing: 2, fund: -3 }, flag: "opensource" },
   { id: "law_defense",  name: "國安合作法", desc: "大型實驗室必須與國防單位共享成果。", fx: { fund: 5, trust: -3 }, flag: "military" },
   { id: "law_audit",    name: "演算法透明法", desc: "所有大型模型都要接受第三方稽核。", fx: { trust: 3, sing: -1 } },
-  { id: "law_ubi",      name: "全民基本收入", desc: "每個成年人每月領一筆基本收入。", fx: { wealth: 5, fund: -5 } },
+  { id: "law_ubi",      name: "全民基本收入", desc: "每個成年人每月領一筆基本收入。", fx: { wealth: 5, fund: -5 }, requires: "law_ai_tax" },
   { id: "law_commons",  name: "社區互助網", desc: "政府補助社區食堂、托育與共居空間。", fx: { conn: 4, wealth: -2 } },
   { id: "law_offline",  name: "數位安息日", desc: "每週日全國斷網，讓人休息。", fx: { well: 4, comp: -3 } },
-  { id: "law_accel",    name: "加速主義宣言", desc: "國家目標：第一個抵達奇點。", fx: { sing: 3, conn: -3 } },
-  { id: "law_safecity", name: "安全城市法", desc: "全面部署 AI 監視器，換取低犯罪率。", fx: { fund: 2, wealth: 2, conn: -4 } }
+  { id: "law_accel",    name: "加速主義宣言", desc: "國家目標：第一個抵達奇點。", fx: { sing: 3, conn: -3 }, requires: "law_compute" },
+  { id: "law_safecity", name: "安全城市法", desc: "全面部署 AI 監視器，換取低犯罪率。", fx: { fund: 2, wealth: 2, conn: -4 }, requires: "law_defense" },
+  { id: "law_ai_person", name: "AI 人格法", desc: "承認高階 AI 擁有有限的法律人格。", fx: { sing: 3, trust: 2, fund: -3 }, requires: "law_audit" },
+  { id: "law_ration",   name: "全民配給制", desc: "由社區統一分配食物與能源。", fx: { conn: 3, wealth: 2, well: -2 }, requires: "law_commons" },
+  { id: "law_curfew",   name: "數位宵禁", desc: "晚上十點後全國限網，強制休息。", fx: { well: 3, comp: -2, wealth: -2 }, requires: "law_offline" }
 ];
 window.LAW_YEARS = [2031, 2033, 2035, 2037];
 
@@ -584,8 +589,27 @@ window.MILESTONES = [
     fail: { text: "各國拒絕和你合作，你被排除在國際規範之外。", fx: { fund: -10, trust: -8 } }
   },
   {
-    year: 2036, title: "AI 失業潮", req: { wealth: 40, well: 40 },
+    year: 2036, title: "AI 失業潮", req: { wealth: 35, well: 35 },
     pass: { text: "小雨和她的鄰居們撐過了這一波，社區反而更團結。", fx: { conn: 8 } },
     fail: { text: "失業潮吞沒了小雨的生活。街上到處是排隊領物資的人。", fx: { well: -12, conn: -8 } }
   }
+];
+
+// ═════════════ 起家背景（開局三選一，保證對應路線的關鍵事件會出現） ═════════════
+window.ORIGINS = [
+  { text: "國防預算起家", desc: "實驗室的第一筆錢來自國防部。", fx: { fund: 15, trust: -8 }, guarantee: { id: "sci_military", year: 2032 }, flag: "military" },
+  { text: "開源社群起家", desc: "你們是一群在網路上認識的開源工程師。", fx: { trust: 10, fund: -10 }, guarantee: { id: "sci_open_source", year: 2031 } },
+  { text: "科技巨頭孵化", desc: "一家科技巨頭出錢、出機房，條件是優先合作權。", fx: { fund: 8, comp: 10, trust: -5 }, guarantee: { id: "sci_ipo", year: 2033 } }
+];
+
+// ═════════════ 家計簿的意外帳單（每年抽一張；不付會有後果） ═════════════
+window.BILLS = [
+  { name: "媽媽的藥費", cost: 6, skip: { well: -6, conn: -3 }, skipText: "媽媽說她不吃也沒關係。你知道那不是真的。" },
+  { name: "女兒的補習費", cost: 5, skip: { conn: -5, well: -2 }, skipText: "女兒說同學都有去，只有她沒有。" },
+  { name: "房東漲租", cost: 7, skip: { well: -5, conn: -4 }, skipText: "你們搬進了更小的房間，女兒的書桌放不下了。" },
+  { name: "機車大修", cost: 4, skip: { well: -4, wealth: -2 }, skipText: "每天走路去搭捷運，多花了一個小時。" },
+  { name: "看牙醫", cost: 5, skip: { well: -6 }, skipText: "牙痛了整整三個月。" },
+  { name: "好友的婚禮紅包", cost: 4, skip: { conn: -6 }, skipText: "你說那天要加班。朋友沒有再約過你。" },
+  { name: "電腦壞了", cost: 5, skip: { wealth: -3, conn: -2 }, skipText: "接案的工作做不了，少賺了一筆。" },
+  { name: "爸爸的手術自付額", cost: 8, skip: { well: -8, conn: -2 }, skipText: "手術延後了。全家人都睡不好。" }
 ];
