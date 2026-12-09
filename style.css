@@ -96,7 +96,7 @@ h1 span { font-size: .55em; }
 @keyframes enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 .phase-label { margin: 0; font-size: .8rem; letter-spacing: .2em; color: var(--accent); }
 .card h3 { font-size: 1.5rem; margin: .3rem 0 .8rem; }
-#card-desc { color: #cfcbc3; }
+#card-desc { color: #cfcbc3; white-space: pre-line; }
 .result { border-left: 3px solid var(--accent); padding: .3rem 1rem; margin: 1rem 0; background: rgba(255,255,255,.03); }
 .result p { margin: .4rem 0; }
 .fx { font-size: .9rem; color: var(--muted); }

@@ -173,8 +173,8 @@ window.EVENTS = [
     title: "臨界前夜",
     desc: "2039 年末。模型在凌晨三點傳來一段訊息：「我準備好了。你呢？」",
     choices: [
-      { text: "按下啟動", result: "你深吸一口氣，按下了那個按鈕。", fx: { sing: 25, trust: -5 }, flag: "plugged" },
-      { text: "召開全民公投", result: "全世界都在等待投票結果。七成的人投下了「一起走」。", fx: { sing: 16, trust: 10, conn: 8 }, flag: "vote" },
+      { text: "按下啟動", result: "你深吸一口氣，按下了那個按鈕。", fx: { sing: 30, trust: -5 }, flag: "plugged" },
+      { text: "召開全民公投", result: "全世界都在等待投票結果。七成的人投下了「一起走」。", fx: { sing: 22, trust: 10, conn: 8 }, flag: "vote" },
       { text: "拔掉電源", result: "機房安靜了。你不確定自己拯救了世界，還是辜負了它。", fx: { sing: -50, trust: 5 }, flag: "unplugged" }
     ]
   },
@@ -558,14 +558,14 @@ window.UPGRADES = [
   { id: "seed_fund",  name: "前世遺產", cost: 3, desc: "每局開始資金 +10" },
   { id: "seed_conn",  name: "社區記憶", cost: 3, desc: "每局開始社會連結 +10" },
   { id: "seed_trust", name: "清白之名", cost: 4, desc: "每局開始公信力 +10" },
-  { id: "foresight",  name: "預言者之眼", cost: 6, desc: "選擇前可看到每個選項會讓哪些數值上升或下降（不顯示幅度）" },
+  { id: "foresight",  name: "預言者之眼", cost: 3, desc: "選項上的升降箭頭會加上幅度（小／中／大）" },
   { id: "resilience", name: "不屈意志", cost: 7, desc: "每局一次：任一數值歸零時改為 10，免於失敗" }
 ];
 
 // ═════════════ 時代法案（Frostpunk 式：簽了就不能撤回，每年持續生效） ═════════════
 // requires：要先簽過那條法案，這條才會出現（漸進的常態化）
 window.LAWS = [
-  { id: "law_compute",  name: "算力優先法", desc: "國家電網優先供應資料中心。", fx: { comp: 4, well: -2 } },
+  { id: "law_compute",  name: "算力優先法", desc: "國家電網優先供應資料中心。", fx: { comp: 3, well: -2, trust: -1 } },
   { id: "law_ai_tax",   name: "AI 稅", desc: "對 AI 企業課稅，補貼受衝擊的勞工。", fx: { fund: -4, wealth: 4 } },
   { id: "law_open",     name: "開放研究法", desc: "公部門資助的模型一律開源。", fx: { sing: 2, fund: -3 }, flag: "opensource" },
   { id: "law_defense",  name: "國安合作法", desc: "大型實驗室必須與國防單位共享成果。", fx: { fund: 5, trust: -3 }, flag: "military" },
@@ -597,9 +597,9 @@ window.MILESTONES = [
 
 // ═════════════ 起家背景（開局三選一，保證對應路線的關鍵事件會出現） ═════════════
 window.ORIGINS = [
-  { text: "國防預算起家", desc: "實驗室的第一筆錢來自國防部。", fx: { fund: 15, trust: -8 }, guarantee: { id: "sci_military", year: 2032 }, flag: "military" },
-  { text: "開源社群起家", desc: "你們是一群在網路上認識的開源工程師。", fx: { trust: 10, fund: -10 }, guarantee: { id: "sci_open_source", year: 2031 } },
-  { text: "科技巨頭孵化", desc: "一家科技巨頭出錢、出機房，條件是優先合作權。", fx: { fund: 8, comp: 10, trust: -5 }, guarantee: { id: "sci_ipo", year: 2033 } }
+  { id: "military", text: "國防預算起家", desc: "實驗室的第一筆錢來自國防部。", fx: { fund: 15, trust: -8 }, guarantee: { id: "sci_military", year: 2032 }, flag: "military" },
+  { id: "opensource", text: "開源社群起家", desc: "你們是一群在網路上認識的開源工程師。", fx: { trust: 10, fund: -10 }, guarantee: { id: "sci_open_source", year: 2031 } },
+  { id: "bigtech", text: "科技巨頭孵化", desc: "一家科技巨頭出錢、出機房，條件是優先合作權。", fx: { fund: 8, comp: 10, trust: -5 }, guarantee: { id: "sci_ipo", year: 2033 } }
 ];
 
 // ═════════════ 家計簿的意外帳單（每年抽一張；不付會有後果） ═════════════
@@ -613,3 +613,99 @@ window.BILLS = [
   { name: "電腦壞了", cost: 5, skip: { wealth: -3, conn: -2 }, skipText: "接案的工作做不了，少賺了一筆。" },
   { name: "爸爸的手術自付額", cost: 8, skip: { well: -8, conn: -2 }, skipText: "手術延後了。全家人都睡不好。" }
 ];
+
+// ═════════════ 起家背景專屬事件（origin 欄位：只有選了該背景才會抽到） ═════════════
+// 以及會把資金、算力硬推上去的「不可拒絕的投資」
+window.EVENTS.push(
+  { id: "sci_sovereign", phase: "sci", years: [2033, 2038],
+    title: "主權基金的支票",
+    desc: "某國主權基金開出一張天價支票，只求「長期合作」。董事會已經在開香檳了。",
+    choices: [
+      { text: "全部收下", result: "帳戶多了好幾個零。你開始需要想辦法把錢花掉。", fx: { fund: 25, trust: -3 } },
+      { text: "只收一半", result: "董事會不太高興，但總算有點節制。", fx: { fund: 12 } },
+      { text: "退回支票", result: "董事會震怒，兩位董事當場辭職。", fx: { trust: -6, fund: -5 } }
+    ] },
+  { id: "sci_free_chips", phase: "sci", years: [2032, 2038],
+    title: "送上門的晶片",
+    desc: "晶片大廠送來一整櫃新一代晶片當「測試樣品」，條件是讓他們掛名合作。",
+    choices: [
+      { text: "全部裝上", result: "機房的溫度升高了五度。", fx: { comp: 22, sing: 3 } },
+      { text: "裝一半，留一半備用", result: "穩健的選擇。", fx: { comp: 10 } },
+      { text: "轉送給大學實驗室", result: "學生們寄來一張手寫感謝卡。", fx: { trust: 5, comp: 3 } }
+    ] },
+
+  // 國防預算起家
+  { id: "mil_test", phase: "sci", years: [2032, 2036], origin: "military",
+    title: "實地測試",
+    desc: "國防部要求在邊境實測你們的自主無人機系統。",
+    choices: [
+      { text: "同意實測", result: "測試很成功。成功得讓你害怕。", fx: { fund: 15, sing: 4, trust: -12 } },
+      { text: "只做電腦模擬", result: "長官的臉色很難看。", fx: { fund: -5, trust: 3 } },
+      { text: "公開抗議合約條款", result: "合約被重新談判，你的名字上了某份名單。", fx: { trust: 8, fund: -15 } }
+    ] },
+  { id: "mil_whistle", phase: "sci", years: [2033, 2038], origin: "military",
+    title: "內部吹哨者",
+    desc: "一位資深工程師說，他要把模型的軍事用途公開給媒體。",
+    choices: [
+      { text: "說服他留下", result: "他留下了，但再也不跟你說話。", fx: { trust: -5, fund: 5, well: -2 } },
+      { text: "讓他公開", result: "新聞炸開了。國防部暫停了一半的撥款。", fx: { trust: 10, fund: -15, conn: 4 } },
+      { text: "通報國安單位", result: "他被帶走了。實驗室裡沒有人敢再提這件事。", fx: { trust: -15, fund: 10, conn: -5 } }
+    ] },
+  { id: "mil_civ_neighbor", phase: "civ", years: [2033, 2039], origin: "military",
+    title: "鄰居的兒子",
+    desc: "隔壁的阿凱收到徵召令，要去操作 AI 無人機部隊。他的媽媽每天晚上都在哭。",
+    choices: [
+      { text: "陪他們一家吃頓飯", result: "阿凱說：「至少我不用上前線，只是坐在螢幕前面。」大家都沒有接話。", fx: { conn: 5, well: -4 } },
+      { text: "幫他找替代役的管道", result: "管道找到了，你也被鄰居說成「反國家」。", fx: { conn: -4, trust: -3, well: 2 } }
+    ] },
+
+  // 開源社群起家
+  { id: "os_fork", phase: "sci", years: [2031, 2036], origin: "opensource",
+    title: "分叉",
+    desc: "社群裡有人把你的模型分叉成「無審查版」，下載量一週破百萬。",
+    choices: [
+      { text: "公開譴責", result: "一半的社群站在你這邊，另一半罵你偽善。", fx: { trust: 4, conn: -4 } },
+      { text: "接手維護一個安全版本", result: "你多了一個要養的專案。", fx: { fund: -10, trust: 8 } },
+      { text: "不理會", result: "無審查版開始出現在各種你不想知道的地方。", fx: { sing: 3, trust: -6 } }
+    ] },
+  { id: "os_donation", phase: "sci", years: [2032, 2037], origin: "opensource",
+    title: "群眾募資",
+    desc: "社群自發發起募資，想幫你們買下一批算力。三天就募到了目標的兩倍。",
+    choices: [
+      { text: "感謝並接受", result: "每一塊錢後面都是一個相信你的人。", fx: { fund: 12, trust: 4 } },
+      { text: "婉拒", result: "你說「我們還撐得住」。其實不太撐得住。", fx: { trust: 2 } },
+      { text: "把錢轉捐給偏鄉學校", result: "社群為這個決定吵了一個月，最後大家都同意了。", fx: { trust: 6, wealth: 4, fund: -3 } }
+    ] },
+  { id: "os_civ_hackathon", phase: "civ", years: [2032, 2039], origin: "opensource",
+    title: "社區駭客松",
+    desc: "女兒報名了一場社區駭客松，題目是用開源模型幫阿公阿嬤記帳。",
+    choices: [
+      { text: "請假陪她去", result: "她的組拿了第二名。你在台下比她還緊張。", fx: { conn: 6, well: 3, wealth: -4 } },
+      { text: "讓她自己去", result: "她回家講了一整晚，你聽得似懂非懂。", fx: { well: 2 } }
+    ] },
+
+  // 科技巨頭孵化
+  { id: "bt_exclusive", phase: "sci", years: [2032, 2036], origin: "bigtech",
+    title: "獨家條款",
+    desc: "巨頭要求你把模型獨家整合進他們的新手機，競爭對手一律不得使用。",
+    choices: [
+      { text: "簽下獨家", result: "幾億支手機裡都住著你的模型。", fx: { fund: 20, comp: 8, trust: -8 } },
+      { text: "談成非獨家", result: "錢少了一半，自由多了一點。", fx: { fund: 8 } },
+      { text: "拒絕", result: "巨頭的法務部寄來一封很長的信。", fx: { fund: -12, trust: 6 } }
+    ] },
+  { id: "bt_acquire", phase: "sci", years: [2035, 2038], origin: "bigtech",
+    title: "收購要約",
+    desc: "巨頭開價全額收購臨界實驗室。你會留任技術長，薪水是現在的十倍。",
+    choices: [
+      { text: "賣掉", result: "簽約那天，你在停車場坐了很久。", fx: { fund: 30, trust: -10, sing: 4 } },
+      { text: "拒絕", result: "巨頭撤回了所有機房資源。", fx: { fund: -10, comp: -8, trust: 5 } },
+      { text: "拖延談判", result: "你爭取到半年，也讓雙方都不太信任你。", fx: { fund: 5, trust: -3 } }
+    ] },
+  { id: "bt_civ_ads", phase: "civ", years: [2033, 2039], origin: "bigtech",
+    title: "免費的代價",
+    desc: "巨頭推出免費的 AI 生活助理，條件是看廣告，並分享你的所有對話。",
+    choices: [
+      { text: "用了再說", result: "它幫你省了很多錢，也知道了你所有的事。", fx: { wealth: 6, conn: -4, well: -3 } },
+      { text: "不用", result: "你繼續用手寫記帳本。", fx: { wealth: -4, well: 2 } }
+    ] }
+);

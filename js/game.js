@@ -4,7 +4,7 @@
 (() => {
   "use strict";
 
-  const START_YEAR = 2030, END_YEAR = 2039, RUN_VERSION = 4;
+  const START_YEAR = 2030, END_YEAR = 2039, RUN_VERSION = 5;
   const SING_CAP_BEFORE_END = 95; // 2039 前奇點最多到 95%，最後一步由「臨界前夜」決定
   const STAT_KEYS = ["fund", "comp", "trust", "wealth", "well", "conn"];
   const LABELS = {
@@ -55,7 +55,8 @@
     // 年末雙軌聯動
     yearEnd() {
       const s = run.stats, log = [];
-      const add = (k, v, why, routine) => { if (!v) return; Economy.apply({ [k]: v }); log.push({ k, v, why, routine }); };
+      // 2039 年的奇點只由「臨界前夜」決定，年末不再累加，讓卡片上的預告準確
+      const add = (k, v, why, routine) => { if (!v || (k === "sing" && run.year >= END_YEAR)) return; Economy.apply({ [k]: v }); log.push({ k, v, why, routine }); };
       // 例行收支（合併成一行顯示）
       if (s.trust >= 40) add("fund", 4, "研究補助", true);
       add("sing", 5 + Math.floor(s.comp / 20), "算力推進", true);
@@ -71,7 +72,7 @@
       if (s.wealth < 30) add("trust", -4, "人民貧困，遷怒科技業");
       if (s.conn < 30) add("trust", -5, "社會碎裂，謠言四起");
       if (s.well >= 65 && s.trust >= 60) add("sing", 3, "社會支持研究，雙軌共榮");
-      if (run.year >= 2035 && s.comp >= 60) add("well", -3, "時代變化太快，焦慮蔓延");
+      if (run.year >= 2035 && s.comp >= 60 && s.well > 50) add("well", -3, "時代變化太快，焦慮蔓延");
       // 看得到的考驗
       const m = MILESTONES.find(x => x.year === run.year);
       if (m) {
@@ -87,7 +88,7 @@
         } else run.lowStreak[k] = 0;
       }
       // 高檔衰減：越高越難維持
-      for (const k of STAT_KEYS) if (s[k] > 75) add(k, -4, `${LABELS[k]}過高，維持成本上升`);
+      for (const k of STAT_KEYS) if (s[k] > 90) add(k, -4, `${LABELS[k]}過高，維持成本上升`);
       // 奇點上限：2039 年前不會直接爆表
       if (run.year < END_YEAR && s.sing > SING_CAP_BEFORE_END) {
         add("sing", SING_CAP_BEFORE_END - s.sing, "奇點已在門口，等待最後的決定");
@@ -120,10 +121,24 @@
       // 3. 危機：數值過低時，對應的危機必定出現
       if (phase === "crisis") {
         const forced = EVENTS.find(e => e.when && EventMgr.whenReady(e));
-        if (forced) { run.whenLast[forced.id] = y; return forced; }
+        if (forced) {
+          const repeat = run.whenLast[forced.id] !== undefined;
+          run.whenLast[forced.id] = y;
+          if (!repeat) return forced;
+          // 第二次起：加重版（好處打折，敘述改變）
+          const ev = {
+            ...forced, id: `${forced.id}_r${y}`, dynamic: true,
+            title: forced.title.replace("⚠ ", "⚠ 又一次：", 1),
+            desc: forced.desc + " 這已經不是第一次了，能用的辦法越來越少。",
+            choices: forced.choices.map(c => ({ ...c, fx: Object.fromEntries(Object.entries(c.fx).map(([k, v]) => [k, v > 0 ? Math.round(v * 0.6) : v])) }))
+          };
+          run.dyn[ev.id] = ev;
+          return ev;
+        }
       }
       // 4. 隨機抽
       const pool = EVENTS.filter(e => e.phase === phase && !e.fixed && !e.chain && !e.when &&
+        (!e.origin || e.origin === run.origin) &&
         e.years[0] <= y && y <= e.years[1] && !run.used.includes(e.id));
       return pool.length ? rand(pool) : null;
     },
@@ -139,7 +154,8 @@
           { text: `省吃儉用，付清${bill.name}`, result: "冰箱裡只有泡麵和雞蛋。帳單付清了。", fx: { wealth: inc - 6 - c, well: -6 } },
           { text: `正常過日子，付清${bill.name}`, result: "月底有點緊，但沒有欠任何人。", fx: { wealth: inc - 12 - c } },
           { text: `正常過日子，${bill.name}先不付`, result: bill.skipText, fx: Object.entries(bill.skip).reduce((fx, [k, v]) => ({ ...fx, [k]: (fx[k] || 0) + v }), { wealth: inc - 12 }) },
-          { text: `對家人好一點，付清${bill.name}`, result: "週末全家去吃了一頓火鍋。女兒笑得很開心。", fx: { wealth: inc - 18 - c, well: 5, conn: 4 } }
+          { text: `對家人好一點，付清${bill.name}`, result: "週末全家去吃了一頓火鍋。女兒笑得很開心。", fx: { wealth: inc - 18 - c, well: 5, conn: 4 } },
+          { text: `請長假好好休息，付清${bill.name}`, result: "你睡到自然醒，帶女兒去海邊。存款少了一大截，但你終於像個人了。", fx: { wealth: inc - 24 - c, well: 12, conn: 2 } }
         ].map(c => ({ ...c, fx: Object.fromEntries(Object.entries(c.fx).filter(([, v]) => v)) }))
       };
       run.dyn[ev.id] = ev;
@@ -171,7 +187,7 @@
         id: "origin", phase: "origin", dynamic: true,
         title: "臨界實驗室的起點",
         desc: "2030 年之前。你的實驗室是怎麼起家的？這會決定你一路上會遇到誰。",
-        choices: ORIGINS.map(o => ({ text: `${o.text}：${o.desc}`, result: `${o.text}。故事從這裡開始。`, fx: o.fx, guarantee: o.guarantee, flag: o.flag }))
+        choices: ORIGINS.map(o => ({ text: `${o.text}：${o.desc}`, result: `${o.text}。故事從這裡開始。`, fx: o.fx, guarantee: o.guarantee, flag: o.flag, origin: o.id }))
       };
       run.dyn[ev.id] = ev;
       return ev;
@@ -229,6 +245,7 @@
     const ev = getEvent(run.current);
     const c = ev.choices[i];
     if (c.law) run.laws.push(c.law);
+    if (c.origin) run.origin = c.origin;
     if (c.guarantee) run.queue.push({ id: c.guarantee.id, phase: "sci", year: c.guarantee.year });
     const before = Economy.apply(c.fx);
     if (c.next) run.queue.push({ id: c.next, phase: EVENT_BY_ID[c.next].phase, year: run.year + 1 });
@@ -277,7 +294,8 @@
     if (f.includes("unplugged")) return "unplugged";
     if (s.sing >= 100) {
       if (f.includes("military") && s.trust < 50) return "iron_dawn";
-      if (civ < 45 || s.conn < 40) return "lonely_god";
+      const lonelyLine = f.includes("vote") ? 35 : 45; // 有公投：人民一起做了決定，孤獨門檻放寬
+      if (civ < lonelyLine || s.conn < lonelyLine - 5) return "lonely_god";
       if (f.includes("vote") && civ >= 55 && s.trust >= 55) return "harmony";
       return "dawn";
     }
@@ -345,7 +363,12 @@
       this.renderStats();
       $("phase-label").textContent = PHASE_NAME[ev.phase] + (ev.echo ? " ・ 前世回音" : "");
       $("card-title").textContent = ev.title;
-      $("card-desc").textContent = ev.desc;
+      let desc = ev.desc;
+      if (ev.id === "sci_2039_threshold") {
+        const st = run.stats, civ = Math.round((st.wealth + st.well + st.conn) / 3);
+        desc += `\n\n雙軌共榮的條件：選全民公投，而且平民平均 ≥ 55（目前 ${civ}）、公信力 ≥ 55（目前 ${st.trust}）。`;
+      }
+      $("card-desc").textContent = desc;
       $("card-result").hidden = true;
       const box = $("choices"); box.innerHTML = "";
       const foresight = meta.upgrades.includes("foresight");
@@ -353,7 +376,7 @@
         const b = document.createElement("button");
         b.className = "choice";
         const singAfter = ev.id === "sci_2039_threshold" && c.fx.sing !== undefined ? Math.max(0, run.stats.sing + c.fx.sing) : null;
-        const hint = singAfter !== null ? `奇點進度 → ${Math.min(100, singAfter)}%${singAfter >= 100 ? "（抵達奇點）" : "（未達 100%，奇點不會降臨）"}` : c.preview ? `每年：${fxText(c.preview)}` : ev.phase === "home" ? fxText(c.fx) : foresight ? fxArrows(c.fx) : "";
+        const hint = singAfter !== null ? `奇點進度 → ${Math.min(100, singAfter)}%${singAfter >= 100 ? "（抵達奇點）" : "（未達 100%，奇點不會降臨）"}` : c.preview ? `每年：${fxText(c.preview)}` : ev.phase === "home" ? fxText(c.fx) : fxArrows(c.fx, foresight);
         b.innerHTML = `<span>${c.text}</span>` + (hint ? `<small>${hint}</small>` : "");
         b.onclick = () => choose(i);
         if (ev.phase === "home" || ev.phase === "origin") b.classList.add("compact");
@@ -438,8 +461,9 @@
     if (s.well >= 70 && s.conn >= 60) return "有餘裕";
     return "還撐得住";
   }
-  function fxArrows(fx) {
-    return Object.entries(fx || {}).map(([k, v]) => `${LABELS[k]}${v > 0 ? "↑" : "↓"}`).join("　");
+  function fxArrows(fx, sized) {
+    const size = v => (Math.abs(v) <= 5 ? "小" : Math.abs(v) <= 12 ? "中" : "大");
+    return Object.entries(fx || {}).map(([k, v]) => `${LABELS[k]}${v > 0 ? "↑" : "↓"}${sized ? size(v) : ""}`).join("　");
   }
   function fxText(fx) {
     return Object.entries(fx || {}).map(([k, v]) => `${LABELS[k]} ${v > 0 ? "+" : ""}${v}`).join("　");
